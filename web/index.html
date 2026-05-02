@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="RapidGuard - Secure Authentication App">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RapidGuard">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+  <title>RapidGuard - Secure Authentication</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0a0a2e;
+      font-family: Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    #loading-screen {
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(180deg, #0a0a2e 0%, #1a1a4e 40%, #2d1b69 70%, #1a0a2e 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      transition: opacity 0.5s ease;
+    }
+
+    #loading-screen.fade-out {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Stars */
+    .stars { position: absolute; top: 0; left: 0; width: 100%; height: 50%; }
+
+    /* Moon */
+    .moon {
+      position: absolute;
+      top: 18px;
+      right: 10%;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: #f4e04d;
+      box-shadow: 0 0 18px #f4e04d88, 0 0 40px #f4e04d44;
+    }
+
+    /* Buildings */
+    .buildings { position: absolute; bottom: 90px; left: 0; width: 100%; }
+
+    /* Road */
+    .road {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 90px;
+      background: linear-gradient(180deg, #1a1a1a 0%, #111 100%);
+    }
+    .road-line {
+      position: absolute;
+      top: 38px;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: repeating-linear-gradient(90deg, #f4c842 0px, #f4c842 40px, transparent 40px, transparent 70px);
+      animation: groundScroll 0.5s linear infinite;
+    }
+    .sidewalk {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 18px;
+      background: #2a2a2a;
+      border-bottom: 2px solid #3a3a3a;
+    }
+
+    /* Scene */
+    .scene {
+      position: absolute;
+      bottom: 92px;
+      left: 0;
+      right: 0;
+      height: 60px;
+    }
+
+    .criminal {
+      position: absolute;
+      left: 10%;
+      bottom: 0;
+      animation: criminalRun 3s cubic-bezier(0.2, 0, 0.8, 1) forwards;
+    }
+
+    .guard {
+      position: absolute;
+      left: calc(10% - 60px);
+      bottom: 0;
+      animation: guardRun 3s cubic-bezier(0.4, 0, 0.6, 1) forwards;
+    }
+
+    .caught-label {
+      position: absolute;
+      left: calc(10% + 200px);
+      bottom: 5px;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      font-size: 20px;
+      font-weight: bold;
+      color: #f4c842;
+      text-shadow: 0 0 10px #f4c84288;
+      white-space: nowrap;
+    }
+
+    /* Police car */
+    .police-car {
+      position: absolute;
+      bottom: 18px;
+      left: 0;
+      animation: carMove 3s linear forwards;
+    }
+
+    /* Branding */
+    .branding {
+      text-align: center;
+      margin-bottom: 30px;
+      animation: fadeInUp 0.8s ease forwards;
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .brand-name {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      background: linear-gradient(90deg, #f4c842, #f4e5a0, #f4c842);
+      background-size: 200% auto;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: shimmer 2s linear infinite;
+    }
+    .brand-tagline {
+      color: #88c0f0;
+      font-size: 12px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      animation: textBlink 1.5s ease-in-out infinite;
+    }
+
+    /* Progress bar */
+    .progress-wrap {
+      width: 260px;
+      height: 4px;
+      background: #ffffff22;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #1a3a6e, #f4c842);
+      border-radius: 4px;
+    }
+    .loading-text {
+      color: #88c0f055;
+      font-size: 11px;
+      margin-top: 8px;
+      letter-spacing: 2px;
+    }
+
+    /* Animations */
+    @keyframes guardRun {
+      0% { transform: translateX(0px); }
+      100% { transform: translateX(260px); }
+    }
+    @keyframes criminalRun {
+      0% { transform: translateX(0px); }
+      85% { transform: translateX(210px); }
+      100% { transform: translateX(210px); }
+    }
+    @keyframes carMove {
+      0% { transform: translateX(-140px); }
+      100% { transform: translateX(110vw); }
+    }
+    @keyframes groundScroll {
+      0% { background-position: 0 0; }
+      100% { background-position: -60px 0; }
+    }
+    @keyframes lightBlink {
+      0%, 49% { fill: #e74c3c; }
+      50%, 100% { fill: #3498db; }
+    }
+    @keyframes starTwinkle {
+      0%, 100% { opacity: 0.8; }
+      50% { opacity: 0.2; }
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes shimmer {
+      0% { background-position: -200% center; }
+      100% { background-position: 200% center; }
+    }
+    @keyframes textBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+  </style>
+</head>
+
+<body>
+
+<div id="loading-screen">
+
+  <!-- Stars SVG -->
+  <svg class="stars" viewBox="0 0 680 200">
+    <circle cx="60" cy="20" r="1.5" fill="white" style="animation:starTwinkle 2s ease-in-out infinite 0.3s"/>
+    <circle cx="150" cy="45" r="1" fill="white" style="animation:starTwinkle 2s ease-in-out infinite 0.8s"/>
+    <circle cx="280" cy="15" r="2" fill="white" style="animation:starTwinkle 2s ease-in-out infinite 0.1s"/>
+    <circle cx="420" cy="35" r="1" fill="white" style="animation:starTwinkle 2s ease-in-out infinite 1.2s"/>
+    <circle cx="550" cy="18" r="1.5" fill="white" style="animation:starTwinkle 2s ease-in-out infinite 0.6s"/>
+    <circle cx="620" cy="50" r="1" fill="white" style="animation:starTwinkle 2s ease-in-out infinite 1.5s"/>
+    <circle cx="90" cy="70" r="1" fill="white" style="animation:starTwinkle 2s ease-in-out infinite 0.9s"/>
+    <circle cx="360" cy="60" r="1.5" fill="white" style="animation:starTwinkle 2s ease-in-out infinite 0.4s"/>
+  </svg>
+
+  <div class="moon"></div>
+
+  <!-- City buildings -->
+  <svg class="buildings" viewBox="0 0 680 120" preserveAspectRatio="none" style="height:120px;">
+    <rect x="0" y="60" width="50" height="60" fill="#0d0d2e"/>
+    <rect x="8" y="40" width="34" height="80" fill="#0d0d2e"/>
+    <rect x="18" y="25" width="14" height="95" fill="#0d0d2e"/>
+    <rect x="60" y="50" width="40" height="70" fill="#111133"/>
+    <rect x="110" y="30" width="55" height="90" fill="#0d0d2e"/>
+    <rect x="120" y="20" width="35" height="100" fill="#111133"/>
+    <rect x="175" y="55" width="30" height="65" fill="#0d0d2e"/>
+    <rect x="215" y="40" width="50" height="80" fill="#111133"/>
+    <rect x="275" y="25" width="45" height="95" fill="#0d0d2e"/>
+    <rect x="330" y="50" width="35" height="70" fill="#111133"/>
+    <rect x="375" y="35" width="60" height="85" fill="#0d0d2e"/>
+    <rect x="445" y="55" width="40" height="65" fill="#111133"/>
+    <rect x="495" y="30" width="50" height="90" fill="#0d0d2e"/>
+    <rect x="555" y="45" width="35" height="75" fill="#111133"/>
+    <rect x="600" y="20" width="45" height="100" fill="#0d0d2e"/>
+    <rect x="650" y="50" width="30" height="70" fill="#111133"/>
+    <rect x="25" y="30" width="4" height="4" fill="#f4c842" opacity="0.8"/>
+    <rect x="115" y="28" width="4" height="5" fill="#f4c842" opacity="0.7"/>
+    <rect x="130" y="38" width="4" height="4" fill="#88c0f0" opacity="0.9"/>
+    <rect x="285" y="35" width="5" height="4" fill="#f4c842" opacity="0.6"/>
+    <rect x="385" y="42" width="4" height="5" fill="#88c0f0" opacity="0.8"/>
+    <rect x="500" y="38" width="4" height="4" fill="#f4c842" opacity="0.7"/>
+    <rect x="610" y="28" width="5" height="4" fill="#88c0f0" opacity="0.9"/>
+  </svg>
+
+  <!-- Road -->
+  <div class="road">
+    <div class="sidewalk"></div>
+    <div class="road-line"></div>
+  </div>
+
+  <!-- Police car -->
+  <div class="police-car">
+    <svg width="120" height="55" viewBox="0 0 120 55">
+      <rect x="28" y="2" width="10" height="7" rx="3" style="animation:lightBlink 0.3s linear infinite"/>
+      <rect x="42" y="2" width="10" height="7" rx="3" fill="#3498db" style="animation:lightBlink 0.3s linear infinite 0.15s"/>
+      <rect x="10" y="10" width="90" height="28" rx="6" fill="#1a3a6e"/>
+      <rect x="20" y="8" width="70" height="18" rx="4" fill="#2255a4"/>
+      <rect x="28" y="11" width="22" height="12" rx="2" fill="#88c0f0" opacity="0.9"/>
+      <rect x="54" y="11" width="22" height="12" rx="2" fill="#88c0f0" opacity="0.9"/>
+      <text x="55" y="30" text-anchor="middle" font-size="7" font-weight="bold" fill="white" font-family="Arial">POLICE</text>
+      <circle cx="28" cy="40" r="10" fill="#222"/>
+      <circle cx="28" cy="40" r="5" fill="#555"/>
+      <circle cx="88" cy="40" r="10" fill="#222"/>
+      <circle cx="88" cy="40" r="5" fill="#555"/>
+      <rect x="100" y="17" width="8" height="8" rx="2" fill="#f4e04d" opacity="0.9"/>
+    </svg>
+  </div>
+
+  <!-- Chase scene -->
+  <div class="scene">
+    <!-- Criminal -->
+    <div class="criminal">
+      <svg width="32" height="52" viewBox="0 0 32 52">
+        <ellipse cx="16" cy="10" rx="9" ry="9" fill="#2c2c2c"/>
+        <ellipse cx="16" cy="7" rx="10" ry="7" fill="#1a1a1a"/>
+        <rect x="9" y="9" width="14" height="7" rx="3" fill="#000"/>
+        <ellipse cx="13" cy="12" rx="2" ry="1.5" fill="#555"/>
+        <ellipse cx="19" cy="12" rx="2" ry="1.5" fill="#555"/>
+        <rect x="9" y="18" width="14" height="16" rx="3" fill="#1a1a1a"/>
+        <ellipse cx="6" cy="28" rx="5" ry="6" fill="#c8a020"/>
+        <text x="6" y="31" text-anchor="middle" font-size="6" fill="#1a1a1a" font-weight="bold" font-family="Arial">$</text>
+        <rect x="10" y="32" width="6" height="14" rx="3" fill="#111" transform="rotate(-15,13,32)"/>
+        <rect x="16" y="32" width="6" height="14" rx="3" fill="#111" transform="rotate(10,19,32)"/>
+        <rect x="6" y="44" width="10" height="5" rx="2" fill="#333"/>
+        <rect x="16" y="43" width="10" height="5" rx="2" fill="#333"/>
+      </svg>
+    </div>
+    <!-- Guard -->
+    <div class="guard">
+      <svg width="34" height="56" viewBox="0 0 34 56">
+        <rect x="6" y="0" width="22" height="5" rx="2" fill="#1a3a6e"/>
+        <rect x="4" y="4" width="26" height="4" rx="1" fill="#22488a"/>
+        <polygon points="17,2 18.5,5 17,4 15.5,5" fill="#f4c842"/>
+        <ellipse cx="17" cy="13" rx="9" ry="9" fill="#f5cba7"/>
+        <ellipse cx="14" cy="13" rx="1.5" ry="1.5" fill="#333"/>
+        <ellipse cx="20" cy="13" rx="1.5" ry="1.5" fill="#333"/>
+        <path d="M14 17 Q17 19 20 17" stroke="#333" stroke-width="1" fill="none"/>
+        <rect x="9" y="21" width="16" height="18" rx="3" fill="#1a3a6e"/>
+        <polygon points="17,25 19,28 17,27 15,28" fill="#f4c842"/>
+        <rect x="8" y="35" width="18" height="3" rx="1" fill="#111"/>
+        <rect x="2" y="22" width="6" height="14" rx="3" fill="#1a3a6e" transform="rotate(-20,5,22)"/>
+        <rect x="1" y="33" width="5" height="7" rx="1" fill="#333"/>
+        <rect x="9" y="37" width="7" height="14" rx="3" fill="#111" transform="rotate(-12,12,37)"/>
+        <rect x="16" y="37" width="7" height="14" rx="3" fill="#111" transform="rotate(15,20,37)"/>
+        <rect x="5" y="48" width="11" height="6" rx="2" fill="#111"/>
+        <rect x="17" y="47" width="11" height="6" rx="2" fill="#111"/>
+      </svg>
+    </div>
+    <div class="caught-label" id="caughtLabel">GOT HIM! ✓</div>
+  </div>
+
+  <!-- Branding -->
+  <div class="branding">
+    <div class="brand-row">
+      <svg width="36" height="36" viewBox="0 0 36 36">
+        <circle cx="18" cy="18" r="18" fill="#1a3a6e"/>
+        <polygon points="18,6 22,14 31,14 24,20 27,29 18,23 9,29 12,20 5,14 14,14" fill="#f4c842"/>
+      </svg>
+      <span class="brand-name">RapidGuard</span>
+    </div>
+    <div class="brand-tagline">Securing your world</div>
+  </div>
+
+  <div class="progress-wrap">
+    <div class="progress-bar" id="progressBar"></div>
+  </div>
+  <div class="loading-text">LOADING...</div>
+
+</div>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyAoXZnAyOwgPH_bQffICKOEd9ptz-TOZpY",
+    authDomain: "rapidguard-f832a.firebaseapp.com",
+    projectId: "rapidguard-f832a",
+    storageBucket: "rapidguard-f832a.firebasestorage.app",
+    messagingSenderId: "629649437842",
+    appId: "1:629649437842:web:e2cbf4c74869825b7d624b",
+    measurementId: "G-0WJCSPJCS3"
+  };
+  try {
+    firebase.initializeApp(firebaseConfig);
+  } catch (e) {
+    console.error("Firebase init error:", e);
+  }
+
+  // Loading animation controller — 3 seconds
+  const bar = document.getElementById('progressBar');
+  const caughtLabel = document.getElementById('caughtLabel');
+  const screen = document.getElementById('loading-screen');
+  const duration = 3000;
+  let start = null;
+
+  function animateLoader(ts) {
+    if (!start) start = ts;
+    const elapsed = ts - start;
+    const pct = Math.min((elapsed / duration) * 100, 100);
+    bar.style.width = pct + '%';
+    if (pct >= 85) {
+      caughtLabel.style.opacity = '1';
+    }
+    if (elapsed < duration) {
+      requestAnimationFrame(animateLoader);
+    } else {
+      // Fade out loader, show Flutter app
+      screen.classList.add('fade-out');
+      setTimeout(() => { screen.style.display = 'none'; }, 500);
+    }
+  }
+  requestAnimationFrame(animateLoader);
+</script>
+
+<!-- Flutter bootstrap -->
+<script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
