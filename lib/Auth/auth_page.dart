@@ -1,9 +1,73 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../citizen/citizen_dashboard.dart';
 import '../responder/responder_dashboard.dart';
 import '../admin/admin_dashboard.dart';
+
+// ── RapidGuard Theme Colors ────────────────────────────────────────────────
+class RapidGuardColors {
+  static const backgroundDark   = Color(0xFF060E20);
+  static const backgroundMid    = Color(0xFF0D1B3D);
+  static const shieldDark       = Color(0xFF0A1628);
+  static const shieldMid        = Color(0xFF112244);
+  static const shieldRim        = Color(0xFF1A3A6E);
+  static const navyLight        = Color(0xFF1A3464);
+  static const outerEdge        = Color(0xFF03070F);
+
+  static const red              = Color(0xFFE63946);
+  static const redHot           = Color(0xFFFF4D5A);
+  static const redLight         = Color(0xFFFF6B6B);
+  static const redDark          = Color(0xFFB02730);
+
+  static const white            = Color(0xFFFFFFFF);
+  static const white70          = Color(0xB3FFFFFF);
+  static const textGrey         = Color(0xFF8A9BBF);
+  static const textGreyLight    = Color(0xFFC5CFE8);
+  static const textMuted        = Color(0x66FFFFFF);
+
+  static const success          = Color(0xFF2ECC71);
+  static const warning          = Color(0xFFF39C12);
+  static const ringColor        = Color(0xFF1A4080);
+}
+
+// ── Gradients ──────────────────────────────────────────────────────────────
+class RapidGuardGradients {
+  static const background = RadialGradient(
+    center: Alignment.center,
+    radius: 1.0,
+    colors: [Color(0xFF0D1B3D), Color(0xFF060E20)],
+    stops: [0.0, 0.70],
+  );
+
+  static const shield = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF1A3464), Color(0xFF0A1628), Color(0xFF060E1A)],
+    stops: [0.0, 0.60, 1.0],
+  );
+
+  static const sosButton = RadialGradient(
+    center: Alignment(-0.24, -0.36),
+    radius: 0.85,
+    colors: [Color(0xFFFF6B6B), Color(0xFFE63946), Color(0xFFB02730)],
+    stops: [0.0, 0.50, 1.0],
+  );
+}
+
+// ─── Box shadows / glows ──────────────────────────────────────────────────
+class RapidGuardShadows {
+  static List<BoxShadow> sosGlow = [
+    BoxShadow(color: RapidGuardColors.red.withOpacity(0.5), blurRadius: 28, spreadRadius: 8),
+    BoxShadow(color: RapidGuardColors.red.withOpacity(0.3), blurRadius: 60, spreadRadius: 20),
+    BoxShadow(color: RapidGuardColors.red.withOpacity(0.15), blurRadius: 90, spreadRadius: 40),
+  ];
+
+  static List<BoxShadow> shieldGlow = [
+    BoxShadow(color: RapidGuardColors.shieldRim.withOpacity(0.3), blurRadius: 20, spreadRadius: 4),
+  ];
+}
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -72,11 +136,10 @@ class _AuthPageState extends State<AuthPage> {
           role = 'responder';
         }
 
-        // IMPORTANT: Set profileCompleted to false for new users
         await FirebaseFirestore.instance.collection('users').doc(userId).set({
           'email': email,
           'role': role,
-          'profileCompleted': false,  // Add this line
+          'profileCompleted': false,
           'createdAt': FieldValue.serverTimestamp(),
         });
         print("✅ Created user document with role: $role, profileCompleted: false");
@@ -178,7 +241,7 @@ class _AuthPageState extends State<AuthPage> {
           .set({
         'email': email,
         'role': 'citizen',
-        'profileCompleted': false,  // Important: new users need to complete profile
+        'profileCompleted': false,
         'createdAt': FieldValue.serverTimestamp(),
       });
 
@@ -200,7 +263,7 @@ class _AuthPageState extends State<AuthPage> {
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please login with your new account"), backgroundColor: Colors.orange, duration: Duration(seconds: 3)),
+        const SnackBar(content: Text("Please login with your new account"), backgroundColor: RapidGuardColors.warning, duration: Duration(seconds: 3)),
       );
 
     } on FirebaseAuthException catch (e) {
@@ -258,11 +321,15 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: Colors.red, duration: const Duration(seconds: 3)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: RapidGuardColors.red, duration: const Duration(seconds: 3)),
+    );
   }
 
   void _showSuccess(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: Colors.green, duration: const Duration(seconds: 2)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: RapidGuardColors.success, duration: const Duration(seconds: 2)),
+    );
   }
 
   @override
@@ -274,45 +341,331 @@ class _AuthPageState extends State<AuthPage> {
     super.dispose();
   }
 
+  // Shield Widget for Logo
+  Widget _buildShieldLogo() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: RapidGuardGradients.shield,
+        shape: BoxShape.circle,
+        border: Border.all(color: RapidGuardColors.shieldRim.withOpacity(0.3), width: 1),
+        boxShadow: RapidGuardShadows.shieldGlow,
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Inner glow
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              color: RapidGuardColors.shieldMid.withOpacity(0.3),
+              shape: BoxShape.circle,
+            ),
+          ),
+          // Shield icon
+          Icon(
+            Icons.shield_outlined,
+            size: 48,
+            color: RapidGuardColors.red,
+          ),
+          // Top-left highlight
+          Positioned(
+            top: 2,
+            left: 2,
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: RapidGuardColors.white.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (isForgotPasswordMode) return _buildForgotPasswordScreen();
 
     return Scaffold(
-      backgroundColor: Colors.deepPurple.shade50,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.deepPurple.shade100, shape: BoxShape.circle), child: Icon(Icons.shield_outlined, size: 60, color: Colors.deepPurple.shade700)),
-                  const SizedBox(height: 16),
-                  Text('RapidGuard', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.deepPurple.shade800)),
-                  const SizedBox(height: 8),
-                  Text(isLoginMode ? 'Welcome Back!' : 'Create Account', style: TextStyle(fontSize: 18, color: Colors.grey.shade600)),
-                  const SizedBox(height: 32),
-                  Card(elevation: 8, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), child: Padding(padding: const EdgeInsets.all(24.0), child: Column(children: [
-                    TextField(controller: emailController, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email), border: OutlineInputBorder())),
+      backgroundColor: RapidGuardColors.backgroundDark,
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: RapidGuardGradients.background,
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24.0),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Animated Shield Logo
+                    TweenAnimationBuilder(
+                      tween: Tween<double>(begin: 0.8, end: 1.0),
+                      duration: const Duration(milliseconds: 800),
+                      curve: Curves.easeOutBack,
+                      builder: (context, value, child) {
+                        return Transform.scale(
+                          scale: value,
+                          child: _buildShieldLogo(),
+                        );
+                      },
+                    ),
                     const SizedBox(height: 16),
-                    TextField(controller: passwordController, obscureText: !isPasswordVisible, decoration: InputDecoration(labelText: 'Password', prefixIcon: const Icon(Icons.lock), suffixIcon: IconButton(icon: Icon(isPasswordVisible ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => isPasswordVisible = !isPasswordVisible)), border: const OutlineInputBorder())),
-                    if (!isLoginMode) ...[
-                      const SizedBox(height: 16),
-                      TextField(controller: confirmPasswordController, obscureText: !isConfirmPasswordVisible, decoration: InputDecoration(labelText: 'Confirm Password', prefixIcon: const Icon(Icons.lock_outline), suffixIcon: IconButton(icon: Icon(isConfirmPasswordVisible ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => isConfirmPasswordVisible = !isConfirmPasswordVisible)), border: const OutlineInputBorder())),
-                    ],
-                    if (isLoginMode) ...[const SizedBox(height: 8), Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => setState(() => isForgotPasswordMode = true), child: const Text('Forgot Password?', style: TextStyle(color: Colors.deepPurple))))],
-                    const SizedBox(height: 24),
-                    SizedBox(width: double.infinity, height: 50, child: ElevatedButton(onPressed: isLoading ? null : (isLoginMode ? login : register), style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))), child: isLoading ? const CircularProgressIndicator(color: Colors.white) : Text(isLoginMode ? 'Login' : 'Register', style: const TextStyle(fontSize: 16)))),
-                  ]))),
-                  const SizedBox(height: 16),
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Text(isLoginMode ? "Don't have an account? " : "Already have an account? "),
-                    TextButton(onPressed: () => setState(() { isLoginMode = !isLoginMode; emailController.clear(); passwordController.clear(); confirmPasswordController.clear(); }), child: Text(isLoginMode ? 'Register' : 'Login', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepPurple))),
-                  ]),
-                ],
+                    // RapidGuard Text
+                    RichText(
+                      text: TextSpan(
+                        children: [
+                          TextSpan(
+                            text: 'Rapid',
+                            style: GoogleFonts.poppins(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              color: RapidGuardColors.white,
+                            ),
+                          ),
+                          TextSpan(
+                            text: 'Guard',
+                            style: GoogleFonts.poppins(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              color: RapidGuardColors.red,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    // Subtitle
+                    Text(
+                      isLoginMode ? 'Welcome Back!' : 'Create Account',
+                      style: GoogleFonts.poppins(
+                        fontSize: 16,
+                        color: RapidGuardColors.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+
+                    // Form Card
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: RapidGuardGradients.shield,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: RapidGuardColors.shieldRim.withOpacity(0.3), width: 1),
+                        boxShadow: RapidGuardShadows.shieldGlow,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(24.0),
+                        child: Column(
+                          children: [
+                            // Email Field
+                            TextField(
+                              controller: emailController,
+                              keyboardType: TextInputType.emailAddress,
+                              style: GoogleFonts.poppins(color: RapidGuardColors.white),
+                              decoration: InputDecoration(
+                                labelText: 'Email',
+                                labelStyle: GoogleFonts.poppins(color: RapidGuardColors.textGrey),
+                                prefixIcon: Icon(Icons.email, color: RapidGuardColors.textGrey),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: RapidGuardColors.shieldRim),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: RapidGuardColors.shieldRim),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: RapidGuardColors.red, width: 2),
+                                ),
+                                filled: true,
+                                fillColor: RapidGuardColors.backgroundDark.withOpacity(0.5),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+
+                            // Password Field
+                            TextField(
+                              controller: passwordController,
+                              obscureText: !isPasswordVisible,
+                              style: GoogleFonts.poppins(color: RapidGuardColors.white),
+                              decoration: InputDecoration(
+                                labelText: 'Password',
+                                labelStyle: GoogleFonts.poppins(color: RapidGuardColors.textGrey),
+                                prefixIcon: Icon(Icons.lock, color: RapidGuardColors.textGrey),
+                                suffixIcon: IconButton(
+                                  icon: Icon(
+                                    isPasswordVisible ? Icons.visibility : Icons.visibility_off,
+                                    color: RapidGuardColors.textGrey,
+                                  ),
+                                  onPressed: () => setState(() => isPasswordVisible = !isPasswordVisible),
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: RapidGuardColors.shieldRim),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: RapidGuardColors.shieldRim),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: RapidGuardColors.red, width: 2),
+                                ),
+                                filled: true,
+                                fillColor: RapidGuardColors.backgroundDark.withOpacity(0.5),
+                              ),
+                            ),
+
+                            // Confirm Password Field (Register Mode)
+                            if (!isLoginMode) ...[
+                              const SizedBox(height: 16),
+                              TextField(
+                                controller: confirmPasswordController,
+                                obscureText: !isConfirmPasswordVisible,
+                                style: GoogleFonts.poppins(color: RapidGuardColors.white),
+                                decoration: InputDecoration(
+                                  labelText: 'Confirm Password',
+                                  labelStyle: GoogleFonts.poppins(color: RapidGuardColors.textGrey),
+                                  prefixIcon: Icon(Icons.lock_outline, color: RapidGuardColors.textGrey),
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      isConfirmPasswordVisible ? Icons.visibility : Icons.visibility_off,
+                                      color: RapidGuardColors.textGrey,
+                                    ),
+                                    onPressed: () => setState(() => isConfirmPasswordVisible = !isConfirmPasswordVisible),
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide(color: RapidGuardColors.shieldRim),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide(color: RapidGuardColors.shieldRim),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide(color: RapidGuardColors.red, width: 2),
+                                  ),
+                                  filled: true,
+                                  fillColor: RapidGuardColors.backgroundDark.withOpacity(0.5),
+                                ),
+                              ),
+                            ],
+
+                            // Forgot Password (Login Mode)
+                            if (isLoginMode) ...[
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: () => setState(() => isForgotPasswordMode = true),
+                                  child: Text(
+                                    'Forgot Password?',
+                                    style: GoogleFonts.poppins(
+                                      color: RapidGuardColors.textGrey,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+
+                            const SizedBox(height: 24),
+
+                            // Submit Button
+                            SizedBox(
+                              width: double.infinity,
+                              height: 50,
+                              child: ElevatedButton(
+                                onPressed: isLoading ? null : (isLoginMode ? login : register),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: RapidGuardColors.red,
+                                  foregroundColor: RapidGuardColors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  elevation: 0,
+                                ),
+                                child: isLoading
+                                    ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: RapidGuardColors.white,
+                                  ),
+                                )
+                                    : Text(
+                                  isLoginMode ? 'Login' : 'Register',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // Toggle between Login and Register
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          isLoginMode ? "Don't have an account? " : "Already have an account? ",
+                          style: GoogleFonts.poppins(color: RapidGuardColors.textGrey),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            setState(() {
+                              isLoginMode = !isLoginMode;
+                              emailController.clear();
+                              passwordController.clear();
+                              confirmPasswordController.clear();
+                            });
+                          },
+                          child: Text(
+                            isLoginMode ? 'Register' : 'Login',
+                            style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w600,
+                              color: RapidGuardColors.red,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    // Radar / Tech Ring Decoration
+                    Container(
+                      height: 1,
+                      margin: const EdgeInsets.symmetric(horizontal: 40),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.transparent,
+                            RapidGuardColors.ringColor.withOpacity(0.3),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -323,26 +676,153 @@ class _AuthPageState extends State<AuthPage> {
 
   Widget _buildForgotPasswordScreen() {
     return Scaffold(
-      backgroundColor: Colors.deepPurple.shade50,
-      appBar: AppBar(backgroundColor: Colors.deepPurple, foregroundColor: Colors.white, title: const Text('Reset Password'), leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () { setState(() { isForgotPasswordMode = false; forgotPasswordEmailController.clear(); }); })),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(Icons.lock_reset, size: 80, color: Colors.deepPurple.shade700),
-              const SizedBox(height: 16),
-              Text('Forgot Password?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.deepPurple.shade800)),
-              const SizedBox(height: 8),
-              Text('Enter your email address and we\'ll send you a link to reset your password.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600)),
-              const SizedBox(height: 32),
-              Card(elevation: 8, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), child: Padding(padding: const EdgeInsets.all(24.0), child: Column(children: [
-                TextField(controller: forgotPasswordEmailController, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email), border: OutlineInputBorder())),
-                const SizedBox(height: 24),
-                SizedBox(width: double.infinity, height: 50, child: ElevatedButton(onPressed: isLoading ? null : resetPassword, style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))), child: isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text('Send Reset Email'))),
-              ]))),
-            ]),
+      backgroundColor: RapidGuardColors.backgroundDark,
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: RapidGuardGradients.background,
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24.0),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Lock Icon
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        gradient: RapidGuardGradients.shield,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: RapidGuardColors.shieldRim.withOpacity(0.3), width: 1),
+                      ),
+                      child: Icon(
+                        Icons.lock_reset,
+                        size: 60,
+                        color: RapidGuardColors.red,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Text(
+                      'Forgot Password?',
+                      style: GoogleFonts.poppins(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        color: RapidGuardColors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Enter your email address and we\'ll send you a link to reset your password.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        fontSize: 14,
+                        color: RapidGuardColors.textGrey,
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+
+                    // Form Card
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: RapidGuardGradients.shield,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: RapidGuardColors.shieldRim.withOpacity(0.3), width: 1),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(24.0),
+                        child: Column(
+                          children: [
+                            TextField(
+                              controller: forgotPasswordEmailController,
+                              keyboardType: TextInputType.emailAddress,
+                              style: GoogleFonts.poppins(color: RapidGuardColors.white),
+                              decoration: InputDecoration(
+                                labelText: 'Email Address',
+                                labelStyle: GoogleFonts.poppins(color: RapidGuardColors.textGrey),
+                                prefixIcon: Icon(Icons.email, color: RapidGuardColors.textGrey),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: RapidGuardColors.shieldRim),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: RapidGuardColors.shieldRim),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: RapidGuardColors.red, width: 2),
+                                ),
+                                filled: true,
+                                fillColor: RapidGuardColors.backgroundDark.withOpacity(0.5),
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 50,
+                              child: ElevatedButton(
+                                onPressed: isLoading ? null : resetPassword,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: RapidGuardColors.red,
+                                  foregroundColor: RapidGuardColors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: isLoading
+                                    ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: RapidGuardColors.white,
+                                  ),
+                                )
+                                    : Text(
+                                  'Send Reset Email',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // Back to Login
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          isForgotPasswordMode = false;
+                          forgotPasswordEmailController.clear();
+                        });
+                      },
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.arrow_back, size: 16, color: RapidGuardColors.textGrey),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Back to Login',
+                            style: GoogleFonts.poppins(
+                              color: RapidGuardColors.textGrey,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
