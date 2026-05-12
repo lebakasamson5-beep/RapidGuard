@@ -1,7 +1,15 @@
+import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_map_cancellable_tile_provider/flutter_map_cancellable_tile_provider.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -14,22 +22,67 @@ class _AdminDashboardState extends State<AdminDashboard> {
   int _selectedIndex = 0;
   String? adminName;
   String _searchQuery = '';
+  LatLng? _adminPosition;
 
   // Stats
   int totalUsers = 0;
   int totalCitizens = 0;
   int totalResponders = 0;
+  int availableResponders = 0;
+  int busyResponders = 0;
+  int offlineResponders = 0;
   int totalAdmins = 0;
   int totalIncidents = 0;
   int activeIncidents = 0;
   int resolvedIncidents = 0;
   int assignedIncidents = 0;
+  int successfulIncidents = 0;
+  int unsuccessfulIncidents = 0;
+
+  // Heat map data for high crime/fire/accident areas
+  List<Map<String, dynamic>> incidentHeatData = [];
+  List<LatLng> highCrimeZones = [];
+  List<LatLng> highFireZones = [];
+  List<LatLng> highAccidentZones = [];
+
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _loadAdminData();
     _loadStats();
+    _getCurrentLocation();
+    _loadIncidentHeatData();
+    _startPeriodicRefresh();
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startPeriodicRefresh() {
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+      _loadStats();
+      _loadIncidentHeatData();
+    });
+  }
+
+  Future<void> _getCurrentLocation() async {
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) await Geolocator.openLocationSettings();
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      final position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+      setState(() {
+        _adminPosition = LatLng(position.latitude, position.longitude);
+      });
+    } catch (e) {
+      debugPrint('Error getting location: $e');
+    }
   }
 
   Future<void> _loadAdminData() async {
@@ -48,6 +101,60 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
   }
 
+  Future<void> _loadIncidentHeatData() async {
+    try {
+      final incidents = await FirebaseFirestore.instance
+          .collection('incidents')
+          .where('status', isNotEqualTo: 'resolved')
+          .get();
+
+      final Map<String, List<LatLng>> zones = {
+        'fire': [],
+        'crime': [],
+        'accident': [],
+      };
+
+      for (var doc in incidents.docs) {
+        final data = doc.data();
+        final lat = (data['location']?['lat'] ?? 0.0).toDouble();
+        final lng = (data['location']?['lng'] ?? 0.0).toDouble();
+        final incidentType = (data['incidentType'] ?? '').toLowerCase();
+
+        if (lat != 0.0 && lng != 0.0) {
+          if (incidentType.contains('fire')) {
+            zones['fire']?.add(LatLng(lat, lng));
+          } else if (incidentType.contains('crime') ||
+              incidentType.contains('robbery') ||
+              incidentType.contains('assault') ||
+              incidentType.contains('theft')) {
+            zones['crime']?.add(LatLng(lat, lng));
+          } else if (incidentType.contains('accident') || incidentType.contains('crash')) {
+            zones['accident']?.add(LatLng(lat, lng));
+          }
+        }
+      }
+
+      setState(() {
+        highFireZones = zones['fire'] ?? [];
+        highCrimeZones = zones['crime'] ?? [];
+        highAccidentZones = zones['accident'] ?? [];
+        incidentHeatData = incidents.docs.map((doc) {
+          final data = doc.data();
+          return {
+            'id': doc.id,
+            'type': data['incidentType'] ?? 'Unknown',
+            'lat': (data['location']?['lat'] ?? 0.0).toDouble(),
+            'lng': (data['location']?['lng'] ?? 0.0).toDouble(),
+            'status': data['status'] ?? 'open',
+            'riskScore': data['riskScore'] ?? 3,
+          };
+        }).where((inc) => inc['lat'] != 0.0 && inc['lng'] != 0.0).toList();
+      });
+    } catch (e) {
+      debugPrint('Error loading heat data: $e');
+    }
+  }
+
   Future<void> _loadStats() async {
     try {
       final usersSnapshot = await FirebaseFirestore.instance
@@ -57,8 +164,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
       totalUsers = usersSnapshot.docs.length;
       totalCitizens = usersSnapshot.docs.where((doc) =>
       (doc.data() as Map<String, dynamic>)['role'] == 'citizen').length;
-      totalResponders = usersSnapshot.docs.where((doc) =>
-      (doc.data() as Map<String, dynamic>)['role'] == 'responder').length;
+
+      final responders = usersSnapshot.docs.where((doc) =>
+      (doc.data() as Map<String, dynamic>)['role'] == 'responder').toList();
+      totalResponders = responders.length;
+      availableResponders = responders.where((doc) =>
+      (doc.data() as Map<String, dynamic>)['status'] == 'available').length;
+      busyResponders = responders.where((doc) =>
+      (doc.data() as Map<String, dynamic>)['status'] == 'busy').length;
+      offlineResponders = responders.where((doc) {
+        final status = (doc.data() as Map<String, dynamic>)['status'] ?? '';
+        return status == 'offline' || status == 'unavailable';
+      }).length;
+
       totalAdmins = usersSnapshot.docs.where((doc) =>
       (doc.data() as Map<String, dynamic>)['role'] == 'admin').length;
 
@@ -69,20 +187,46 @@ class _AdminDashboardState extends State<AdminDashboard> {
       totalIncidents = incidentsSnapshot.docs.length;
       activeIncidents = incidentsSnapshot.docs.where((doc) {
         final status = (doc.data() as Map<String, dynamic>)['status'] ?? '';
-        return status == 'open' || status == 'assigned';
+        return status == 'open' || status == 'inProgress' || status == 'assigned';
       }).length;
       resolvedIncidents = incidentsSnapshot.docs.where((doc) {
         final status = (doc.data() as Map<String, dynamic>)['status'] ?? '';
-        return status == 'resolved' || status == 'closed';
+        return status == 'resolved';
       }).length;
       assignedIncidents = incidentsSnapshot.docs.where((doc) {
         final status = (doc.data() as Map<String, dynamic>)['status'] ?? '';
-        return status == 'assigned';
+        return status == 'assigned' || status == 'inProgress';
+      }).length;
+
+      successfulIncidents = incidentsSnapshot.docs.where((doc) {
+        final outcome = (doc.data() as Map<String, dynamic>)['outcome'] ?? '';
+        return outcome == 'successful';
+      }).length;
+      unsuccessfulIncidents = incidentsSnapshot.docs.where((doc) {
+        final outcome = (doc.data() as Map<String, dynamic>)['outcome'] ?? '';
+        return outcome == 'unsuccessful';
       }).length;
 
       setState(() {});
     } catch (e) {
       print('Error loading stats: $e');
+    }
+  }
+
+  Future<void> _updateResponderStatus(String userId, String newStatus) async {
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(userId).update({
+        'status': newStatus,
+        'lastStatusUpdate': FieldValue.serverTimestamp(),
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Responder status updated to $newStatus'), backgroundColor: Colors.green),
+      );
+      _loadStats();
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error updating status: $e'), backgroundColor: Colors.red),
+      );
     }
   }
 
@@ -480,15 +624,20 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ),
             ),
             _buildDrawerItem(Icons.dashboard, 'Dashboard', 0, Colors.blue),
-            _buildDrawerItem(Icons.people, 'Users Management', 1, Colors.green),
-            _buildDrawerItem(Icons.warning, 'All Incidents', 2, Colors.orange),
-            _buildDrawerItem(Icons.person_add, 'Add Responder', 3, Colors.purple),
+            _buildDrawerItem(Icons.map, 'Live Map & Zones', 1, Colors.teal),
+            _buildDrawerItem(Icons.people, 'Users Management', 2, Colors.green),
+            _buildDrawerItem(Icons.warning, 'All Incidents', 3, Colors.orange),
+            _buildDrawerItem(Icons.person_add, 'Add Responder', 4, Colors.purple),
             const Divider(),
             _buildDrawerItem(Icons.logout, 'Logout', -1, Colors.red, isLogout: true),
           ],
         ),
       ),
-      body: _selectedIndex == 0 ? _buildDashboard() : _selectedIndex == 1 ? _buildUsersManagement() : _selectedIndex == 2 ? _buildAllIncidents() : _buildAddResponder(),
+      body: _selectedIndex == 0 ? _buildDashboard() :
+      _selectedIndex == 1 ? _buildLiveMapAndZones() :
+      _selectedIndex == 2 ? _buildUsersManagement() :
+      _selectedIndex == 3 ? _buildAllIncidents() :
+      _buildAddResponder(),
     );
   }
 
@@ -509,9 +658,162 @@ class _AdminDashboardState extends State<AdminDashboard> {
     );
   }
 
+  // ─── LIVE MAP WITH INCIDENT ZONES ─────────────────────────────────────────
+  Widget _buildLiveMapAndZones() {
+    if (_adminPosition == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return Column(
+      children: [
+        // Stats bar
+        Container(
+          padding: const EdgeInsets.all(12),
+          color: Colors.blue.shade700,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _buildZoneStat('🔥 Fire Zones', highFireZones.length, Colors.red),
+              _buildZoneStat('🚨 Crime Zones', highCrimeZones.length, Colors.orange),
+              _buildZoneStat('🚗 Accident Zones', highAccidentZones.length, Colors.amber),
+              _buildZoneStat('📍 Active Incidents', incidentHeatData.length, Colors.blue),
+            ],
+          ),
+        ),
+        Expanded(
+          child: FlutterMap(
+            options: MapOptions(
+              initialCenter: _adminPosition!,
+              initialZoom: 12,
+            ),
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.rapidguard.admin',
+                tileProvider: CancellableNetworkTileProvider(),
+              ),
+              // Crime zones (red circles)
+              if (highCrimeZones.isNotEmpty)
+                CircleLayer(
+                  circles: highCrimeZones.map((zone) => CircleMarker(
+                    point: zone,
+                    radius: 800,
+                    color: Colors.red.withOpacity(0.25),
+                    borderColor: Colors.red,
+                    borderStrokeWidth: 2,
+                  )).toList(),
+                ),
+              // Fire zones (orange circles)
+              if (highFireZones.isNotEmpty)
+                CircleLayer(
+                  circles: highFireZones.map((zone) => CircleMarker(
+                    point: zone,
+                    radius: 800,
+                    color: Colors.orange.withOpacity(0.25),
+                    borderColor: Colors.orange,
+                    borderStrokeWidth: 2,
+                  )).toList(),
+                ),
+              // Accident zones (yellow circles)
+              if (highAccidentZones.isNotEmpty)
+                CircleLayer(
+                  circles: highAccidentZones.map((zone) => CircleMarker(
+                    point: zone,
+                    radius: 800,
+                    color: Colors.amber.withOpacity(0.25),
+                    borderColor: Colors.amber,
+                    borderStrokeWidth: 2,
+                  )).toList(),
+                ),
+              // Incident markers
+              MarkerLayer(
+                markers: incidentHeatData.map((incident) {
+                  Color markerColor;
+                  switch (incident['type'].toLowerCase()) {
+                    case var t when t.contains('fire'): markerColor = Colors.red; break;
+                    case var t when t.contains('crime') || t.contains('robbery'): markerColor = Colors.deepPurple; break;
+                    case var t when t.contains('accident'): markerColor = Colors.orange; break;
+                    default: markerColor = Colors.blue;
+                  }
+                  return Marker(
+                    point: LatLng(incident['lat'], incident['lng']),
+                    width: 40,
+                    height: 40,
+                    child: GestureDetector(
+                      onTap: () {
+                        _showIncidentDetails(incident['id'], {
+                          'incidentType': incident['type'],
+                          'status': incident['status'],
+                          'riskScore': incident['riskScore'],
+                        });
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: markerColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                          boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 4)],
+                        ),
+                        child: Center(
+                          child: Text(
+                            incident['riskScore'].toString(),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+        // Legend
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            boxShadow: [BoxShadow(color: Colors.grey.shade300, blurRadius: 4)],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _buildLegendItem(Colors.red, '🔥 High Crime Area'),
+              _buildLegendItem(Colors.orange, '🔥 High Fire Area'),
+              _buildLegendItem(Colors.amber, '🚗 High Accident Area'),
+              _buildLegendItem(Colors.blue, '📌 Active Incident'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildZoneStat(String label, int count, Color color) {
+    return Column(
+      children: [
+        Text(count.toString(), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+        Text(label, style: TextStyle(color: Colors.white70, fontSize: 10)),
+      ],
+    );
+  }
+
+  Widget _buildLegendItem(Color color, String label) {
+    return Row(
+      children: [
+        Container(width: 16, height: 16, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 4),
+        Text(label, style: const TextStyle(fontSize: 10)),
+      ],
+    );
+  }
+
   Widget _buildDashboard() {
     return RefreshIndicator(
-      onRefresh: _loadStats,
+      onRefresh: () async {
+        await _loadStats();
+        await _loadIncidentHeatData();
+      },
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -563,6 +865,21 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ),
             ),
             const SizedBox(height: 20),
+
+            // Responder Status Section
+            const Text('Responder Status', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: _buildStatusCard('Available', availableResponders, Colors.green, Icons.check_circle)),
+                const SizedBox(width: 12),
+                Expanded(child: _buildStatusCard('Busy', busyResponders, Colors.orange, Icons.emergency)),
+                const SizedBox(width: 12),
+                Expanded(child: _buildStatusCard('Offline', offlineResponders, Colors.grey, Icons.circle)),
+              ],
+            ),
+            const SizedBox(height: 20),
+
             const Text('System Overview', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 16),
             GridView.count(
@@ -582,7 +899,20 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 _buildStatCard('Resolved', resolvedIncidents.toString(), Icons.check_circle, Colors.green, 'Resolved/Closed'),
               ],
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
+
+            // Incident Outcome Section
+            const Text('Incident Outcomes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: _buildOutcomeCard('Successful', successfulIncidents, Colors.green, Icons.check_circle)),
+                const SizedBox(width: 12),
+                Expanded(child: _buildOutcomeCard('Unsuccessful', unsuccessfulIncidents, Colors.red, Icons.cancel)),
+              ],
+            ),
+            const SizedBox(height: 20),
+
             const Text('Recent Incidents', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
             StreamBuilder<QuerySnapshot>(
@@ -619,6 +949,47 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   itemBuilder: (context, index) => _buildIncidentCard(incidents[index].id, incidents[index].data() as Map<String, dynamic>),
                 );
               },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusCard(String title, int count, Color color, IconData icon) {
+    return Card(
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Icon(icon, size: 28, color: color),
+            const SizedBox(height: 6),
+            Text(count.toString(), style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color)),
+            Text(title, style: const TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOutcomeCard(String title, int count, Color color, IconData icon) {
+    return Card(
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(icon, size: 32, color: color),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(count.toString(), style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: color)),
+                Text(title, style: const TextStyle(fontSize: 12)),
+              ],
             ),
           ],
         ),
@@ -666,6 +1037,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     String status = data['status'] ?? 'open';
     switch (status) {
       case 'open': statusColor = Colors.orange; break;
+      case 'inProgress': statusColor = Colors.blue; break;
       case 'assigned': statusColor = Colors.blue; break;
       case 'resolved': statusColor = Colors.green; break;
       default: statusColor = Colors.grey;
@@ -680,7 +1052,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           child: Text('${data['riskScore'] ?? 3}', style: TextStyle(color: (data['riskScore'] ?? 3) >= 4 ? Colors.red : Colors.orange, fontWeight: FontWeight.bold)),
         ),
         title: Text(data['incidentType'] ?? 'Unknown', style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text('${data['userEmail'] ?? 'Unknown'} • ${_formatDate(data['timestamp'])}'),
+        subtitle: Text('${data['responderName'] ?? 'Unassigned'} • ${_formatDate(data['timestamp'])}'),
         trailing: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
@@ -821,6 +1193,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(data['email'] ?? 'No email', style: const TextStyle(fontSize: 12)),
+                          if (role == 'responder' && data['status'] != null)
+                            Container(
+                              margin: const EdgeInsets.only(top: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: _getStatusColor(data['status']).withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                data['status'].toUpperCase(),
+                                style: TextStyle(fontSize: 10, color: _getStatusColor(data['status']), fontWeight: FontWeight.w600),
+                              ),
+                            ),
                           Container(
                             margin: const EdgeInsets.only(top: 4),
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -832,17 +1217,34 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           ),
                         ],
                       ),
-                      trailing: PopupMenuButton(
+                      trailing: role == 'responder'
+                          ? PopupMenuButton(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         itemBuilder: (context) => [
                           const PopupMenuItem(value: 'view', child: Row(children: [Icon(Icons.visibility, size: 18), SizedBox(width: 8), Text('View Details')])),
-                          if (role == 'responder') const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete, color: Colors.red, size: 18), SizedBox(width: 8), Text('Delete', style: TextStyle(color: Colors.red))])),
+                          const PopupMenuItem(value: 'available', child: Row(children: [Icon(Icons.check_circle, color: Colors.green, size: 18), SizedBox(width: 8), Text('Set Available')])),
+                          const PopupMenuItem(value: 'busy', child: Row(children: [Icon(Icons.emergency, color: Colors.orange, size: 18), SizedBox(width: 8), Text('Set Busy')])),
+                          const PopupMenuItem(value: 'offline', child: Row(children: [Icon(Icons.circle, color: Colors.grey, size: 18), SizedBox(width: 8), Text('Set Offline')])),
+                          const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete, color: Colors.red, size: 18), SizedBox(width: 8), Text('Delete', style: TextStyle(color: Colors.red))])),
                         ],
                         onSelected: (value) {
                           if (value == 'view') {
                             _showUserDetails(data, user.id);
-                          } else if (value == 'delete' && role == 'responder') {
+                          } else if (value == 'delete') {
                             _deleteResponder(user.id, data['email']);
+                          } else if (value == 'available' || value == 'busy' || value == 'offline') {
+                            _updateResponderStatus(user.id, value);
+                          }
+                        },
+                      )
+                          : PopupMenuButton(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(value: 'view', child: Row(children: [Icon(Icons.visibility, size: 18), SizedBox(width: 8), Text('View Details')])),
+                        ],
+                        onSelected: (value) {
+                          if (value == 'view') {
+                            _showUserDetails(data, user.id);
                           }
                         },
                       ),
@@ -856,6 +1258,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ),
       ],
     );
+  }
+
+  Color _getStatusColor(String status) {
+    switch (status) {
+      case 'available': return Colors.green;
+      case 'busy': return Colors.orange;
+      case 'offline': return Colors.grey;
+      default: return Colors.grey;
+    }
   }
 
   Widget _buildAllIncidents() {
@@ -905,6 +1316,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     String status = data['status'] ?? 'open';
     switch (status) {
       case 'open': statusColor = Colors.orange; break;
+      case 'inProgress': statusColor = Colors.blue; break;
       case 'assigned': statusColor = Colors.blue; break;
       case 'resolved': statusColor = Colors.green; break;
       default: statusColor = Colors.grey;
@@ -919,7 +1331,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
           child: Text('${data['riskScore'] ?? 3}', style: TextStyle(color: (data['riskScore'] ?? 3) >= 4 ? Colors.red : Colors.orange, fontWeight: FontWeight.bold)),
         ),
         title: Text(data['incidentType'] ?? 'Unknown', style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text('ID: ${id.substring(0, id.length > 8 ? 8 : id.length)} • ${_formatDate(data['timestamp'])}'),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('ID: ${id.substring(0, id.length > 8 ? 8 : id.length)} • ${_formatDate(data['timestamp'])}'),
+            if (data['responderName'] != null)
+              Text('Responder: ${data['responderName']}', style: const TextStyle(fontSize: 11)),
+          ],
+        ),
         trailing: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
@@ -938,11 +1357,16 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 const Divider(),
                 _buildDetailRow('Reported By', data['userEmail'] ?? 'Unknown', Icons.person),
                 const Divider(),
+                _buildDetailRow('Responder', data['responderName'] ?? 'Not assigned', Icons.emergency),
+                const Divider(),
+                _buildDetailRow('Outcome', data['outcome'] ?? 'Pending', data['outcome'] == 'successful' ? Icons.check_circle : Icons.cancel),
+                const Divider(),
                 _buildDetailRow('Priority', (data['priority'] ?? 'normal').toUpperCase(), Icons.priority_high),
                 const Divider(),
-                _buildDetailRow('Assigned To', data['assignedResponder'] ?? 'Not assigned', Icons.assignment),
+                if (data['resolutionSummary'] != null)
+                  _buildDetailRow('Summary', data['resolutionSummary'], Icons.description),
                 const SizedBox(height: 12),
-                if (status == 'open')
+                if (status == 'open' || status == 'assigned')
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
@@ -965,6 +1389,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 
   Widget _buildAddResponder() {
+    final TextEditingController emailController = TextEditingController();
+    final TextEditingController passwordController = TextEditingController();
+    final TextEditingController confirmPasswordController = TextEditingController();
+    final TextEditingController nameController = TextEditingController();
+    final TextEditingController phoneController = TextEditingController();
+
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -998,6 +1428,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   ),
                   const SizedBox(height: 32),
                   TextField(
+                    controller: nameController,
                     decoration: InputDecoration(
                       labelText: 'Full Name',
                       prefixIcon: const Icon(Icons.person),
@@ -1008,6 +1439,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   ),
                   const SizedBox(height: 16),
                   TextField(
+                    controller: emailController,
                     decoration: InputDecoration(
                       labelText: 'Email Address',
                       prefixIcon: const Icon(Icons.email),
@@ -1019,6 +1451,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   ),
                   const SizedBox(height: 16),
                   TextField(
+                    controller: passwordController,
                     decoration: InputDecoration(
                       labelText: 'Password',
                       prefixIcon: const Icon(Icons.lock),
@@ -1030,6 +1463,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   ),
                   const SizedBox(height: 16),
                   TextField(
+                    controller: confirmPasswordController,
                     decoration: InputDecoration(
                       labelText: 'Confirm Password',
                       prefixIcon: const Icon(Icons.lock_outline),
@@ -1041,6 +1475,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   ),
                   const SizedBox(height: 16),
                   TextField(
+                    controller: phoneController,
                     decoration: InputDecoration(
                       labelText: 'Phone Number (Optional)',
                       prefixIcon: const Icon(Icons.phone),
@@ -1055,7 +1490,73 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton(
-                      onPressed: () => _createResponderAccount(),
+                      onPressed: () async {
+                        if (nameController.text.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Please enter name'), backgroundColor: Colors.red),
+                          );
+                          return;
+                        }
+                        if (emailController.text.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Please enter email'), backgroundColor: Colors.red),
+                          );
+                          return;
+                        }
+                        if (passwordController.text.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Please enter password'), backgroundColor: Colors.red),
+                          );
+                          return;
+                        }
+                        if (passwordController.text != confirmPasswordController.text) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Passwords do not match'), backgroundColor: Colors.red),
+                          );
+                          return;
+                        }
+                        if (passwordController.text.length < 6) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Password must be at least 6 characters'), backgroundColor: Colors.red),
+                          );
+                          return;
+                        }
+
+                        try {
+                          final userCredential = await FirebaseAuth.instance
+                              .createUserWithEmailAndPassword(
+                            email: emailController.text.trim().toLowerCase(),
+                            password: passwordController.text.trim(),
+                          );
+
+                          await FirebaseFirestore.instance
+                              .collection('users')
+                              .doc(userCredential.user!.uid)
+                              .set({
+                            'email': emailController.text.trim().toLowerCase(),
+                            'role': 'responder',
+                            'name': nameController.text.trim(),
+                            'phone': phoneController.text.trim(),
+                            'status': 'available',
+                            'createdAt': FieldValue.serverTimestamp(),
+                            'profileCompleted': true,
+                          });
+
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('✅ Responder account created!'), backgroundColor: Colors.green),
+                          );
+                          nameController.clear();
+                          emailController.clear();
+                          passwordController.clear();
+                          confirmPasswordController.clear();
+                          phoneController.clear();
+                          _loadStats();
+                        } catch (e) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+                          );
+                        }
+                      },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.blue,
                         foregroundColor: Colors.white,
@@ -1111,9 +1612,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
     );
 
     if (selectedResponder != null) {
+      final responderData = responders.docs.firstWhere((doc) => doc.id == selectedResponder).data() as Map<String, dynamic>;
+
       await FirebaseFirestore.instance.collection('incidents').doc(incidentId).update({
         'status': 'assigned',
         'assignedResponder': selectedResponder,
+        'responderName': responderData['name'] ?? 'Responder',
         'updates': FieldValue.arrayUnion([
           {
             'status': 'assigned',
@@ -1151,6 +1655,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 _buildDetailRow('Location', data['locationAddress'] ?? 'Unknown', Icons.location_on),
                 const Divider(),
                 _buildDetailRow('Reported By', data['userEmail'] ?? 'Unknown', Icons.person),
+                const Divider(),
+                _buildDetailRow('Responder', data['responderName'] ?? 'Not assigned', Icons.emergency),
+                const Divider(),
+                _buildDetailRow('Outcome', data['outcome'] ?? 'Pending', Icons.assessment),
                 const Divider(),
                 _buildDetailRow('Reported At', _formatDate(data['timestamp']), Icons.calendar_today),
               ],
